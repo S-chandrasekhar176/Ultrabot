@@ -1,0 +1,46 @@
+capital: 100000
+
+symbols:
+  - RELIANCE
+  - TCS
+  - INFY
+  - HDFCBANK
+  - NIFTY50
+
+strategies:
+  momentum:       { enabled: true,  weight: 1.0 }
+  mean_reversion: { enabled: true,  weight: 0.8 }
+  supertrend:     { enabled: true,  weight: 0.9 }
+  vwap:           { enabled: true,  weight: 0.8 }
+  orb:            { enabled: true,  weight: 1.0 }
+  breakout:       { enabled: true,  weight: 0.9 }
+  rsi_divergence: { enabled: false, weight: 0.7 }
+  stat_arb:       { enabled: false, weight: 0.6 }
+  market_making:  { enabled: false, weight: 0.5 }
+
+risk:
+  daily_loss_limit_pct: -3.0
+  max_positions: 8
+  max_loss_streak: 3
+  min_ml_confidence: 0.62
+  vix_pass_threshold: 20.0
+  vix_reduce_threshold: 25.0
+  vix_halt_threshold: 25.0
+  margin_buffer: 1.20
+  max_sector_exposure_pct: 50.0
+  max_correlation_pct: 40.0
+  max_portfolio_var_pct: 5.0
+
+broker:
+  mode: paper
+  slippage_pct: 0.05
+  partial_fill_prob: 0.1
+
+kronos:
+  model: kronos-mini
+  context_bars: 400
+  confidence_threshold: 0.60
+  rescan_interval_minutes: 30
+
+alerts:
+  telegram_enabled: false
