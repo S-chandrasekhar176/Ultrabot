@@ -32,6 +32,7 @@ class RiskConfig:
     max_sector_exposure_pct: float = 50.0
     max_correlation_pct: float = 40.0
     max_portfolio_var_pct: float = 5.0
+    risk_per_trade_pct: float = 2.0  # Max % of capital risked per trade
 
 
 @dataclass
@@ -67,29 +68,28 @@ class StrategyConfig:
 
 
 @dataclass
+class DatabaseConfig:
+    """Database persistence settings."""
+    path: str = "data/ultrabot.db"
+    wal_mode: bool = True
+    auto_restore: bool = True
+    snapshot_interval_seconds: int = 300
+
+
+@dataclass
 class Config:
     """
     Master config object. Single source of truth for all settings.
     Built by load_config() — never instantiate directly.
     """
-    # capital
     capital: float = 100000.0
-
-    # symbols
     symbols: List[str] = field(default_factory=lambda: ["RELIANCE", "TCS", "INFY", "HDFCBANK"])
-
-    # sub-configs
     risk: RiskConfig = field(default_factory=RiskConfig)
     broker: BrokerConfig = field(default_factory=BrokerConfig)
     kronos: KronosConfig = field(default_factory=KronosConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
-
-    # strategies
-    strategies: dict = field(default_factory=dict)  # name -> StrategyConfig
-
-    # API keys — loaded from .env
-    groq_api_key: str = ""
-    groq_enabled: bool = False
+    database: DatabaseConfig = field(default_factory=DatabaseConfig)
+    strategies: dict = field(default_factory=dict)
     shoonya_user: str = ""
     shoonya_password: str = ""
     shoonya_totp_key: str = ""
@@ -97,8 +97,11 @@ class Config:
     angel_client_id: str = ""
     angel_password: str = ""
     angel_totp_key: str = ""
-
-    # dev flags
+    groq_api_key: str = ""
+    groq_enabled: bool = False
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    gemini_api_key: str = ""
     force_market_open: bool = False
 
 
@@ -110,7 +113,6 @@ def load_config(
     Load and validate full config from settings.yaml + .env.
     Raises ValueError with clear message if required keys are missing.
     """
-    # 1. Load .env file
     env_file = Path(env_path)
     if env_file.exists():
         load_dotenv(env_file)
@@ -118,23 +120,19 @@ def load_config(
     else:
         logger.warning(f".env file not found at {env_path} — using environment variables only")
 
-    # 2. Load settings.yaml
     settings_file = Path(settings_path)
     if not settings_file.exists():
         raise FileNotFoundError(f"settings.yaml not found at {settings_path}")
 
-    with open(settings_file, "r") as f:
+    with open(settings_path, "r") as f:
         raw = yaml.safe_load(f)
     logger.info(f"Loaded settings from {settings_path}")
 
-    # 3. Build Config object
     cfg = Config()
 
-    # capital + symbols
     cfg.capital = float(raw.get("capital", 100000))
     cfg.symbols = raw.get("symbols", cfg.symbols)
 
-    # risk
     r = raw.get("risk", {})
     cfg.risk = RiskConfig(
         daily_loss_limit_pct=float(r.get("daily_loss_limit_pct", -3.0)),
@@ -148,9 +146,9 @@ def load_config(
         max_sector_exposure_pct=float(r.get("max_sector_exposure_pct", 50.0)),
         max_correlation_pct=float(r.get("max_correlation_pct", 40.0)),
         max_portfolio_var_pct=float(r.get("max_portfolio_var_pct", 5.0)),
+        risk_per_trade_pct=float(r.get("risk_per_trade_pct", 2.0)),
     )
 
-    # broker
     b = raw.get("broker", {})
     cfg.broker = BrokerConfig(
         mode=str(b.get("mode", "paper")),
@@ -158,7 +156,6 @@ def load_config(
         partial_fill_prob=float(b.get("partial_fill_prob", 0.1)),
     )
 
-    # kronos
     k = raw.get("kronos", {})
     cfg.kronos = KronosConfig(
         model=str(k.get("model", "kronos-mini")),
@@ -167,7 +164,6 @@ def load_config(
         rescan_interval_minutes=int(k.get("rescan_interval_minutes", 30)),
     )
 
-    # alerts
     a = raw.get("alerts", {})
     cfg.alerts = AlertsConfig(
         telegram_enabled=bool(a.get("telegram_enabled", False)),
@@ -175,16 +171,20 @@ def load_config(
         telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", ""),
     )
 
-    # strategies
+    d = raw.get("database", {})
+    cfg.database = DatabaseConfig(
+        path=str(d.get("path", "data/ultrabot.db")),
+        wal_mode=bool(d.get("wal_mode", True)),
+        auto_restore=bool(d.get("auto_restore", True)),
+        snapshot_interval_seconds=int(d.get("snapshot_interval_seconds", 300)),
+    )
+
     for name, vals in raw.get("strategies", {}).items():
         cfg.strategies[name] = StrategyConfig(
             enabled=bool(vals.get("enabled", True)),
             weight=float(vals.get("weight", 1.0)),
         )
 
-    # API keys from .env
-    cfg.groq_api_key = os.environ.get("GROQ_API_KEY", "")
-    cfg.groq_enabled = os.environ.get("GROQ_ENABLED", "false").lower() == "true"
     cfg.shoonya_user = os.environ.get("SHOONYA_USER", "")
     cfg.shoonya_password = os.environ.get("SHOONYA_PASSWORD", "")
     cfg.shoonya_totp_key = os.environ.get("SHOONYA_TOTP_KEY", "")
@@ -193,17 +193,24 @@ def load_config(
     cfg.angel_password = os.environ.get("ANGEL_PASSWORD", "")
     cfg.angel_totp_key = os.environ.get("ANGEL_TOTP_KEY", "")
 
-    # dev flags
+    cfg.groq_api_key = os.environ.get("GROQ_API_KEY", "")
+    cfg.groq_enabled = os.environ.get("GROQ_ENABLED", "false").lower() == "true"
+    cfg.openai_api_key = os.environ.get("OPENAI_API_KEY", "")
+    cfg.anthropic_api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    cfg.gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
+
     cfg.force_market_open = os.environ.get("ZEROBOT_FORCE_MARKET_OPEN", "0") == "1"
 
-    # 4. Validate
     _validate(cfg)
 
     logger.info(
         f"Config loaded: capital=₹{cfg.capital:,.0f} | "
         f"symbols={len(cfg.symbols)} | "
         f"mode={cfg.broker.mode} | "
-        f"strategies={sum(1 for s in cfg.strategies.values() if s.enabled)} enabled"
+        f"db={cfg.database.path} | "
+        f"risk_per_trade={cfg.risk.risk_per_trade_pct}% | "
+        f"strategies={sum(1 for s in cfg.strategies.values() if s.enabled)} enabled | "
+        f"ai_brain={'YES' if cfg.groq_api_key or cfg.openai_api_key or cfg.anthropic_api_key or cfg.gemini_api_key else 'NO KEYS'}"
     )
     return cfg
 
@@ -214,7 +221,6 @@ def _validate(cfg: Config) -> None:
 
     if cfg.capital <= 0:
         errors.append("capital must be > 0")
-
     if not cfg.symbols:
         errors.append("symbols list is empty")
 
@@ -233,6 +239,11 @@ def _validate(cfg: Config) -> None:
             errors.append("ANGEL_API_KEY required for dual/angel_paper/hybrid mode")
         if not cfg.angel_client_id:
             errors.append("ANGEL_CLIENT_ID required for dual/angel_paper/hybrid mode")
+
+    if cfg.database.snapshot_interval_seconds < 10:
+        errors.append("database.snapshot_interval_seconds must be >= 10")
+    if cfg.risk.risk_per_trade_pct <= 0 or cfg.risk.risk_per_trade_pct > 100:
+        errors.append("risk.risk_per_trade_pct must be between 0 and 100")
 
     if errors:
         raise ValueError("Config validation failed:\n  - " + "\n  - ".join(errors))

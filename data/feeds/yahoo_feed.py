@@ -1,257 +1,196 @@
 """
 data/feeds/yahoo_feed.py
 ------------------------
-YahooFeed — fetches NSE OHLCV data via yfinance.
-Works without any API key. Perfect for paper trading + weekend testing.
-NSE symbols: append .NS suffix (RELIANCE -> RELIANCE.NS)
+Yahoo Finance data feed.
+Fallback / testing feed — works outside market hours.
+Uses yfinance for historical and delayed data.
 """
 from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import List, Optional
 
-from data.feeds.base_feed import Bar, BaseFeed, Tick
+import yfinance as yf
+
+from .base_feed import BaseFeed, BarCallback
+from models.signals import Bar, Tick
 
 logger = logging.getLogger(__name__)
 
-# yfinance interval map
-INTERVAL_MAP = {
-    "1m":  "1m",
-    "5m":  "5m",
-    "15m": "15m",
-    "1h":  "1h",
-    "1d":  "1d",
-}
-
-# How many days back to fetch for each interval
-PERIOD_MAP = {
-    "1m":  2,    # 2 days
-    "5m":  7,    # 7 days — enough for 400 bars
-    "15m": 14,
-    "1h":  60,
-    "1d":  365,
-}
+# NSE suffix for Yahoo Finance
+YF_SUFFIX = ".NS"
 
 
 class YahooFeed(BaseFeed):
     """
-    NSE data via Yahoo Finance. No API key needed.
-    Use for paper trading, backtesting, and weekend testing.
+    Yahoo Finance data feed.
+    - Downloads historical bars on connect
+    - Polls for new bars during market hours
+    - Works outside market hours (for testing)
     """
 
-    def __init__(self, cache_seconds: int = 60) -> None:
-        """
-        Initialise Yahoo feed.
-        cache_seconds: how long to cache LTP before refetching (default 60s)
-        """
-        self._cache: Dict[str, tuple[float, float]] = {}  # symbol -> (price, timestamp)
-        self._cache_seconds = cache_seconds
-        self._connected = True   # Yahoo needs no connection step
-
-    # ------------------------------------------------------------------
-    # NSE SYMBOL CONVERSION
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def to_yahoo_symbol(symbol: str) -> str:
-        """
-        Convert NSE symbol to Yahoo Finance format.
-        RELIANCE -> RELIANCE.NS
-        NIFTY50  -> ^NSEI
-        BANKNIFTY -> ^NSEBANK
-        """
-        INDEX_MAP = {
-            "NIFTY50":   "^NSEI",
-            "NIFTY":     "^NSEI",
-            "BANKNIFTY": "^NSEBANK",
-            "FINNIFTY":  "^CNXFIN",
-        }
-        symbol = symbol.upper().strip()
-        if symbol in INDEX_MAP:
-            return INDEX_MAP[symbol]
-        if symbol.endswith(".NS"):
-            return symbol
-        return f"{symbol}.NS"
-
-    # ------------------------------------------------------------------
-    # BARS
-    # ------------------------------------------------------------------
-
-    def get_bars(
-        self,
-        symbol: str,
-        interval: str = "5m",
-        limit: int = 400,
-    ) -> List[Bar]:
-        """
-        Fetch OHLCV bars from Yahoo Finance.
-        Returns list of Bar newest-last. Empty list on any failure.
-        """
-        try:
-            import yfinance as yf
-        except ImportError:
-            logger.error("yfinance not installed. Run: pip install yfinance")
-            return []
-
-        yahoo_sym = self.to_yahoo_symbol(symbol)
-        yf_interval = INTERVAL_MAP.get(interval, "5m")
-        days_back = PERIOD_MAP.get(interval, 7)
-
-        end   = datetime.now()
-        start = end - timedelta(days=days_back)
-
-        try:
-            ticker = yf.Ticker(yahoo_sym)
-            df = ticker.history(
-                start=start.strftime("%Y-%m-%d"),
-                end=end.strftime("%Y-%m-%d"),
-                interval=yf_interval,
-                auto_adjust=True,
-            )
-
-            if df.empty:
-                logger.warning(f"YahooFeed: no data for {symbol} ({yahoo_sym})")
-                return []
-
-            bars: List[Bar] = []
-            for ts, row in df.iterrows():
-                # handle both tz-aware and tz-naive timestamps
-                if hasattr(ts, 'to_pydatetime'):
-                    dt = ts.to_pydatetime()
-                    if dt.tzinfo is not None:
-                        dt = dt.replace(tzinfo=None)
-                else:
-                    dt = datetime.fromtimestamp(ts.timestamp())
-
-                bar = Bar(
-                    symbol=symbol.upper(),
-                    timestamp=dt,
-                    open=float(row["Open"]),
-                    high=float(row["High"]),
-                    low=float(row["Low"]),
-                    close=float(row["Close"]),
-                    volume=float(row.get("Volume", 0)),
-                    interval=interval,
-                )
-                if bar.is_valid():
-                    bars.append(bar)
-
-            # return last `limit` bars, newest last
-            bars = bars[-limit:]
-            logger.info(
-                f"YahooFeed: {symbol} | {len(bars)} bars | "
-                f"interval={interval} | latest={bars[-1].close if bars else 'N/A'}"
-            )
-            return bars
-
-        except Exception as e:
-            logger.error(f"YahooFeed.get_bars failed for {symbol}: {e}")
-            return []
-
-    # ------------------------------------------------------------------
-    # LTP
-    # ------------------------------------------------------------------
-
-    def get_ltp(self, symbol: str) -> float:
-        """
-        Get last traded price. Cached for cache_seconds to avoid hammering Yahoo.
-        Returns 0.0 on any failure.
-        """
-        now = time.time()
-
-        # check cache
-        if symbol in self._cache:
-            price, cached_at = self._cache[symbol]
-            if now - cached_at < self._cache_seconds:
-                return price
-
-        try:
-            import yfinance as yf
-            yahoo_sym = self.to_yahoo_symbol(symbol)
-            ticker = yf.Ticker(yahoo_sym)
-
-            # fast_info is quicker than full history
-            ltp = ticker.fast_info.get("last_price", 0.0)
-
-            if not ltp or ltp <= 0:
-                # fallback: last close from 1-day history
-                hist = ticker.history(period="1d", interval="1m")
-                if not hist.empty:
-                    ltp = float(hist["Close"].iloc[-1])
-
-            ltp = round(float(ltp), 2) if ltp else 0.0
-            self._cache[symbol] = (ltp, now)
-            logger.debug(f"YahooFeed LTP | {symbol} = ₹{ltp:,.2f}")
-            return ltp
-
-        except Exception as e:
-            logger.error(f"YahooFeed.get_ltp failed for {symbol}: {e}")
-            return 0.0
-
-    # ------------------------------------------------------------------
-    # MULTI-SYMBOL SCAN
-    # ------------------------------------------------------------------
-
-    def get_latest_bars(
+    def __init__(
         self,
         symbols: List[str],
-        interval: str = "5m",
-        limit: int = 400,
-    ) -> Dict[str, List[Bar]]:
-        """
-        Fetch bars for multiple symbols. Returns dict symbol -> bars.
-        Used by Kronos scanner pre-market.
-        """
-        result: Dict[str, List[Bar]] = {}
-        for symbol in symbols:
-            bars = self.get_bars(symbol, interval, limit)
-            if bars:
-                result[symbol] = bars
-            else:
-                logger.warning(f"YahooFeed: no bars returned for {symbol}")
-        return result
+        timeframe: str = "5m",
+        poll_interval: float = 30.0,
+    ) -> None:
+        super().__init__(symbols, timeframe)
+        self._poll_interval = poll_interval
+        self._ltp_cache: dict[str, float] = {}
+        self._running = False
+        logger.info(f"YahooFeed init | {len(symbols)} symbols | tf={timeframe}")
 
-    # ------------------------------------------------------------------
-    # BaseFeed interface
-    # ------------------------------------------------------------------
+    def connect(self) -> bool:
+        """Download initial historical data for all symbols."""
+        try:
+            for symbol in self._symbols:
+                self._download_history(symbol)
+            self._connected = True
+            logger.info(f"YahooFeed connected ✅ | {len(self._symbols)} symbols loaded")
+            return True
+        except Exception as e:
+            logger.error(f"YahooFeed connection failed: {e}")
+            return False
 
-    def is_live(self) -> bool:
-        """Yahoo is polling — not a true live stream. Returns True after connect."""
+    def disconnect(self) -> None:
+        self._running = False
+        self._connected = False
+        logger.info("YahooFeed disconnected")
+
+    def is_connected(self) -> bool:
         return self._connected
 
-    @property
-    def name(self) -> str:
-        """Feed name."""
-        return "yahoo"
+    def get_ltp(self, symbol: str) -> float:
+        """Get last traded price from cache."""
+        return self._ltp_cache.get(symbol, 0.0)
+
+    def get_history(self, symbol: str, bars: int = 100) -> List[Bar]:
+        """Return historical bars from memory."""
+        hist = self._bar_history.get(symbol, [])
+        return hist[-bars:] if hist else []
+
+    # ──────────────────────────────────────────
+    # Internal
+    # ──────────────────────────────────────────
+
+    def _download_history(self, symbol: str, period: str = "5d") -> None:
+        """Download historical bars for one symbol from Yahoo Finance."""
+        try:
+            yf_symbol = symbol + YF_SUFFIX
+            ticker = yf.Ticker(yf_symbol)
+
+            # Map our timeframe to yfinance interval
+            interval = self._map_timeframe(self._timeframe)
+
+            df = ticker.history(period=period, interval=interval)
+            if df.empty:
+                logger.warning(f"No Yahoo data for {symbol}")
+                return
+
+            bars = []
+            for idx, row in df.iterrows():
+                bar = Bar(
+                    symbol=symbol,
+                    open=round(float(row["Open"]), 2),
+                    high=round(float(row["High"]), 2),
+                    low=round(float(row["Low"]), 2),
+                    close=round(float(row["Close"]), 2),
+                    volume=int(row["Volume"]),
+                    timestamp=idx.timestamp() if hasattr(idx, "timestamp") else 0,
+                    timeframe=self._timeframe,
+                )
+                bars.append(bar)
+
+            self._bar_history[symbol] = bars[-500:]  # keep last 500
+
+            # Update LTP from last bar
+            if bars:
+                self._ltp_cache[symbol] = bars[-1].close
+
+            logger.info(
+                f"YahooFeed | {symbol} loaded {len(bars)} bars | "
+                f"LTP=₹{self._ltp_cache.get(symbol, 0):,.2f}"
+            )
+
+        except Exception as e:
+            logger.error(f"YahooFeed download error for {symbol}: {e}")
+
+    def refresh(self, symbol: str) -> Optional[Bar]:
+        """Refresh data for one symbol. Returns latest bar or None."""
+        try:
+            yf_symbol = symbol + YF_SUFFIX
+            ticker = yf.Ticker(yf_symbol)
+            interval = self._map_timeframe(self._timeframe)
+            df = ticker.history(period="1d", interval=interval)
+
+            if df.empty:
+                return None
+
+            last_row = df.iloc[-1]
+            idx = df.index[-1]
+
+            bar = Bar(
+                symbol=symbol,
+                open=round(float(last_row["Open"]), 2),
+                high=round(float(last_row["High"]), 2),
+                low=round(float(last_row["Low"]), 2),
+                close=round(float(last_row["Close"]), 2),
+                volume=int(last_row["Volume"]),
+                timestamp=idx.timestamp() if hasattr(idx, "timestamp") else time.time(),
+                timeframe=self._timeframe,
+            )
+
+            # Update caches
+            self._ltp_cache[symbol] = bar.close
+            if symbol in self._bar_history:
+                self._bar_history[symbol].append(bar)
+                if len(self._bar_history[symbol]) > 500:
+                    self._bar_history[symbol] = self._bar_history[symbol][-500:]
+
+            self._emit_bar(bar)
+            return bar
+
+        except Exception as e:
+            logger.error(f"YahooFeed refresh error for {symbol}: {e}")
+            return None
+
+    @staticmethod
+    def _map_timeframe(tf: str) -> str:
+        """Map our timeframe to yfinance interval string."""
+        mapping = {
+            "1min": "1m",
+            "5min": "5m",
+            "15min": "15m",
+            "30min": "30m",
+            "1hour": "1h",
+            "1day": "1d",
+            "5m": "5m",
+            "15m": "15m",
+        }
+        return mapping.get(tf, "5m")
 
 
-# ---------------------------------------------------------------------------
-# QUICK TEST
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────
+# SELF-TEST
+# ──────────────────────────────────────────────
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 
-    feed = YahooFeed()
+    feed = YahooFeed(symbols=["RELIANCE", "TCS"], timeframe="5m")
+    connected = feed.connect()
+    print(f"✅ Connected: {connected}")
 
-    print("\n--- LTP TEST ---")
-    for sym in ["RELIANCE", "TCS", "NIFTY50"]:
-        ltp = feed.get_ltp(sym)
-        print(f"  {sym:12s} LTP = ₹{ltp:,.2f}")
+    if connected:
+        for sym in feed.symbols:
+            ltp = feed.get_ltp(sym)
+            hist = feed.get_history(sym, 5)
+            print(f"  {sym}: LTP=₹{ltp:,.2f} | bars={len(hist)}")
+            if hist:
+                last = hist[-1]
+                print(f"    Last bar: O={last.open} H={last.high} L={last.low} C={last.close}")
 
-    print("\n--- BARS TEST ---")
-    bars = feed.get_bars("INFY", interval="5m", limit=10)
-    if bars:
-        print(f"  INFY: {len(bars)} bars fetched")
-        print(f"  Latest bar: {bars[-1].timestamp} | C=₹{bars[-1].close:,.2f} | V={bars[-1].volume:,.0f}")
-        print(f"  All valid: {all(b.is_valid() for b in bars)}")
-    else:
-        print("  No bars returned (market may be closed)")
-
-    print("\n--- MULTI SYMBOL ---")
-    data = feed.get_latest_bars(["RELIANCE", "TCS"], limit=5)
-    for sym, sym_bars in data.items():
-        print(f"  {sym}: {len(sym_bars)} bars | latest close ₹{sym_bars[-1].close:,.2f}")
-
+    feed.disconnect()
     print("\ndata/feeds/yahoo_feed.py — PASS ✅")

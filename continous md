@@ -1,0 +1,10 @@
+If this chat dies, start a new Claude chat and say:
+
+"I am building UltraBot — an NSE India algorithmic trading system.
+Here is my README.md and ARCHITECTURE.md.
+We are on Phase 6 (Database + Persistence).
+Last completed: Full GUI with Groww-style dashboard, Kronos AI brain, 
+13-gate risk engine, backtester, paper broker.
+Continue from where we left off."
+
+Then paste the README.md and ARCHITECTURE.md content.

@@ -1,23 +1,28 @@
 """
-stat_arb strategy implementation.
+strategies/stat_arb.py
+----------------------
+Statistical arbitrage strategy.
+Disabled by default. For pairs trading.
 """
+from __future__ import annotations
 
 import logging
-import os
-from typing import Any, Dict, List, Optional
+import numpy as np
+from typing import List
+
+from .base import BaseStrategy, StrategyVerdict
 
 logger = logging.getLogger(__name__)
 
-from strategies.base import BaseStrategy
-from models.signals import KronosSignal
 
 class StatArbStrategy(BaseStrategy):
-    """stat_arb strategy implementation."""
-    
-    def __init__(self, config: Dict[str, Any]) -> None:
-        """Initialize stat_arb strategy."""
-        super().__init__(config)
-        
-    def generate_signal(self, data: Any) -> KronosSignal:
-        """Generate stat_arb signal."""
-        raise NotImplementedError("stat_arb logic not implemented.")
+    """
+    Statistical arbitrage / pairs trading strategy.
+    Currently disabled. Will be implemented for correlated pairs.
+    """
+
+    def __init__(self, weight: float = 0.5) -> None:
+        super().__init__(name="stat_arb", weight=weight)
+
+    def evaluate(self, bars: List[Bar], regime: str = "unknown") -> StrategyVerdict:
+        return self._no_trade("Stat arb strategy not yet implemented")

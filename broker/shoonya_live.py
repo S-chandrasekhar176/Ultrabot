@@ -1,22 +1,43 @@
 """
-Live Shoonya execution.
+broker/shoonya_live.py
+----------------------
+Shoonya live broker (Stub for future implementation).
 """
-
+from __future__ import annotations
 import logging
-import os
-from typing import Any, Dict, List, Optional
+from typing import Optional
+from .base import BrokerBase
+from models.signals import TradeSignal, Position
 
 logger = logging.getLogger(__name__)
 
-from broker.base import BrokerBase
-
 class ShoonyaLiveBroker(BrokerBase):
-    """Live execution broker for Shoonya."""
+    """Shoonya live trading broker."""
+    def __init__(self, cfg=None) -> None:
+        self._connected = False
     
-    def __init__(self) -> None:
-        """Initialize live broker."""
-        super().__init__()
-        
-    def place_order(self, order: Any) -> Any:
-        """Place a live order."""
-        raise NotImplementedError("Live execution not implemented.")
+    def connect(self) -> bool:
+        logger.warning("ShoonyaLiveBroker.connect() — STUB")
+        self._connected = True
+        return True
+    
+    def disconnect(self) -> None:
+        self._connected = False
+    
+    def place_order(self, trade: TradeSignal) -> Optional[Position]:
+        logger.warning("ShoonyaLiveBroker.place_order() — STUB")
+        return None
+    
+    def close_position(self, position: Position, exit_price: float) -> float:
+        logger.warning("ShoonyaLiveBroker.close_position() — STUB")
+        return exit_price
+    
+    def get_ltp(self, symbol: str) -> float:
+        return 0.0
+    
+    def is_connected(self) -> bool:
+        return self._connected
+    
+    @property
+    def mode(self) -> str:
+        return "live"

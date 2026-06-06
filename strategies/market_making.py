@@ -1,23 +1,27 @@
 """
-market_making strategy implementation.
+strategies/market_making.py
+---------------------------
+Market making strategy.
+Disabled by default. For providing liquidity and capturing bid-ask spread.
 """
+from __future__ import annotations
 
 import logging
-import os
-from typing import Any, Dict, List, Optional
+from typing import List
+
+from .base import BaseStrategy, StrategyVerdict
 
 logger = logging.getLogger(__name__)
 
-from strategies.base import BaseStrategy
-from models.signals import KronosSignal
 
 class MarketMakingStrategy(BaseStrategy):
-    """market_making strategy implementation."""
-    
-    def __init__(self, config: Dict[str, Any]) -> None:
-        """Initialize market_making strategy."""
-        super().__init__(config)
-        
-    def generate_signal(self, data: Any) -> KronosSignal:
-        """Generate market_making signal."""
-        raise NotImplementedError("market_making logic not implemented.")
+    """
+    Market making strategy.
+    Currently disabled. Will place limit orders on both sides of the book.
+    """
+
+    def __init__(self, weight: float = 0.3) -> None:
+        super().__init__(name="market_making", weight=weight)
+
+    def evaluate(self, bars: List, regime: str = "unknown") -> StrategyVerdict:
+        return self._no_trade("Market making strategy not yet implemented")

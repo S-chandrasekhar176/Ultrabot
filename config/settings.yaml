@@ -1,3 +1,7 @@
+# ──────────────────────────────────────────────
+# UltraBot Configuration
+# ──────────────────────────────────────────────
+
 capital: 100000
 
 symbols:
@@ -5,42 +9,103 @@ symbols:
   - TCS
   - INFY
   - HDFCBANK
+  - ICICIBANK
+  - SBIN
+  - KOTAKBANK
+  - TATAMOTORS
+  - ITC
+  - HINDUNILVR
+  - SUNPHARMA
+  - TATASTEEL
   - NIFTY50
+  - BANKNIFTY
 
-strategies:
-  momentum:       { enabled: true,  weight: 1.0 }
-  mean_reversion: { enabled: true,  weight: 0.8 }
-  supertrend:     { enabled: true,  weight: 0.9 }
-  vwap:           { enabled: true,  weight: 0.8 }
-  orb:            { enabled: true,  weight: 1.0 }
-  breakout:       { enabled: true,  weight: 0.9 }
-  rsi_divergence: { enabled: false, weight: 0.7 }
-  stat_arb:       { enabled: false, weight: 0.6 }
-  market_making:  { enabled: false, weight: 0.5 }
-
+# ──────────────────────────────────────────────
+# RISK — 13 gate thresholds
+# ──────────────────────────────────────────────
 risk:
-  daily_loss_limit_pct: -3.0
-  max_positions: 8
-  max_loss_streak: 3
-  min_ml_confidence: 0.62
-  vix_pass_threshold: 20.0
-  vix_reduce_threshold: 25.0
-  vix_halt_threshold: 25.0
-  margin_buffer: 1.20
-  max_sector_exposure_pct: 50.0
-  max_correlation_pct: 40.0
-  max_portfolio_var_pct: 5.0
+  daily_loss_limit_pct: -3.0      # G4: session loss limit (%)
+  max_positions: 8                 # G5: max open positions
+  max_loss_streak: 3               # G7: consecutive loss halt
+  min_ml_confidence: 0.62          # G8: Kronos confidence floor
+  vix_pass_threshold: 20.0         # G9: VIX below = no penalty
+  vix_reduce_threshold: 25.0       # G9: VIX above = linear penalty
+  vix_halt_threshold: 25.0         # G9: VIX above = hard halt
+  margin_buffer: 1.20              # G10: capital must be >= entry × 1.20
+  max_sector_exposure_pct: 50.0    # G11: max % in one sector
+  max_correlation_pct: 40.0        # G12: max same-sector concentration
+  max_portfolio_var_pct: 5.0       # G13: portfolio VaR limit (%)
+  risk_per_trade_pct: 2.0          # Max % of capital risked per trade
 
+# ──────────────────────────────────────────────
+# BROKER
+# ──────────────────────────────────────────────
 broker:
-  mode: paper
-  slippage_pct: 0.05
-  partial_fill_prob: 0.1
+  mode: paper                      # paper | live | dual | angel_paper | s_mode | hybrid
+  slippage_pct: 0.05               # simulated slippage %
+  partial_fill_prob: 0.1           # probability of partial fill (paper)
 
+# ──────────────────────────────────────────────
+# KRONOS BRAIN
+# ──────────────────────────────────────────────
 kronos:
-  model: kronos-mini
-  context_bars: 400
-  confidence_threshold: 0.60
-  rescan_interval_minutes: 30
+  model: kronos-mini               # kronos-mini (4.1M params, CPU)
+  context_bars: 400                # number of bars fed to model
+  confidence_threshold: 0.60       # minimum to generate signal
+  rescan_interval_minutes: 30      # pre-market rescan frequency
 
+# ──────────────────────────────────────────────
+# ALERTS
+# ──────────────────────────────────────────────
 alerts:
   telegram_enabled: false
+
+# ──────────────────────────────────────────────
+# DATABASE
+# ──────────────────────────────────────────────
+database:
+  path: "data/ultrabot.db"
+  wal_mode: true
+  auto_restore: true
+  snapshot_interval_seconds: 300
+
+# ──────────────────────────────────────────────
+# STRATEGIES
+# ──────────────────────────────────────────────
+strategies:
+  momentum:
+    enabled: true
+    weight: 1.0
+  mean_reversion:
+    enabled: true
+    weight: 0.8
+  supertrend:
+    enabled: true
+    weight: 1.0
+  vwap:
+    enabled: true
+    weight: 0.9
+  opening_range_breakout:
+    enabled: true
+    weight: 1.0
+  breakout:
+    enabled: true
+    weight: 0.9
+  rsi_divergence:
+    enabled: true
+    weight: 0.7
+  stat_arb:
+    enabled: false
+    weight: 0.5
+  market_making:
+    enabled: false
+    weight: 0.3
+
+# ──────────────────────────────────────────────
+# ENGINE
+# ──────────────────────────────────────────────
+engine:
+  bar_timeframe: "5min"
+  signal_cooldown_seconds: 30
+  max_signals_per_session: 50
+  position_check_interval: 5

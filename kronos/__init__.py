@@ -1,9 +1,7 @@
 """
-Init file for kronos module.
+kronos/__init__.py
+------------------
+Kronos brain package.
 """
-
-import logging
-import os
-from typing import Any, Dict, List, Optional
-
-logger = logging.getLogger(__name__)
+from .scanner import KronosScanner
+from .bridge import KronosBridge

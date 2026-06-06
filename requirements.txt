@@ -1,15 +1,47 @@
-pandas>=2.0.0
-numpy>=1.24.0
-aiohttp>=3.9.0
-requests>=2.31.0
+# ──────────────────────────────────────────────
+# UltraBot Dependencies
+# Python 3.10+
+# ──────────────────────────────────────────────
+
+# Core
 pyyaml>=6.0
 python-dotenv>=1.0.0
-xgboost>=2.0.0
-lightgbm>=4.0.0
-scikit-learn>=1.3.0
-torch>=2.0.0
+
+# Data
+yfinance>=0.2.31
+pandas>=2.1.0
+numpy>=1.26.0
+
+# Technical Analysis
+ta>=0.11.0
+pandas-ta>=0.3.14b
+
+# Broker SDKs
+NorenRestApi>=0.1.7         # Shoonya
+smartapi-python>=1.0.6      # Angel One
+pyotp>=2.9.0                # TOTP generation
+
+# Kronos Model
+torch>=2.1.0                # CPU only — no CUDA needed
+transformers>=4.36.0
+
+# LLM Integration
 groq>=0.4.0
-python-telegram-bot>=20.0
-yfinance>=0.2.36
+
+# Alerts
+requests>=2.31.0
+
+# Desktop GUI
+PyQt6>=6.6.0
+pyqtgraph>=0.13.7
+
+# Logging & Utils
+loguru>=0.7.2
+rich>=13.7.0
+
+# Testing
 pytest>=7.4.0
-pytest-asyncio>=0.21.0
+pytest-cov>=4.1.0
+
+# Timezone
+tzdata>=2023.4

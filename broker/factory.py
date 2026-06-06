@@ -1,94 +1,156 @@
 """
 broker/factory.py
 -----------------
-get_broker(cfg) -> BrokerBase
-Single place that decides which broker to use based on config.
-Engine calls this once at startup — never imports concrete brokers directly.
+Creates the right broker based on config mode.
+Engine never knows which concrete broker it's using.
 """
 from __future__ import annotations
 
 import logging
-from core.config import Config
-from broker.base import BrokerBase
+from typing import Optional
+
+from .base import BrokerBase
+from .paper import PaperBroker
+from models.signals import Position
 
 logger = logging.getLogger(__name__)
 
-# Broker mode -> description
-BROKER_MODES = {
-    "paper":       "Yahoo/data feed + simulated execution",
-    "s_mode":      "Shoonya WebSocket data + simulated execution",
-    "angel_paper": "Angel One WebSocket data + simulated execution",
-    "live":        "Shoonya data + Shoonya live execution",
-    "dual":        "Angel One data + Shoonya live execution",
-    "hybrid":      "Angel One data + Angel One live execution",
-}
 
+def create_broker(mode: str, cfg=None) -> BrokerBase:
+    """
+    Factory function — returns the correct broker instance.
 
-def get_broker(cfg: Config) -> BrokerBase:
+    Modes:
+        paper       → PaperBroker (Yahoo data)
+        s_mode      → PaperBroker (Shoonya data, paper exec)
+        angel_paper → AngelPaperBroker (Angel data, paper exec)
+        live        → Shoonya live broker
+        dual        → DualBroker (Angel data + Shoonya exec)
+        hybrid      → HybridBroker (Angel data + Angel exec)
     """
-    Return the correct broker instance based on cfg.broker.mode.
-    Raises ValueError for unknown modes.
-    """
-    mode = cfg.broker.mode.lower().strip()
-    logger.info(f"Broker factory: mode={mode} | {BROKER_MODES.get(mode, 'unknown')}")
+    slippage = cfg.broker.slippage_pct if cfg else 0.05
+    partial = cfg.broker.partial_fill_prob if cfg else 0.1
 
     if mode == "paper":
-        from broker.paper import PaperBroker
-        return PaperBroker(
-            slippage_pct=cfg.broker.slippage_pct,
-            partial_fill_prob=cfg.broker.partial_fill_prob,
-        )
+        broker = PaperBroker(slippage_pct=slippage, partial_fill_prob=partial)
+        logger.info("Factory → PaperBroker")
+        return broker
 
     if mode == "s_mode":
-        from broker.paper import PaperBroker
-        # S-Mode uses Shoonya WS for data but paper execution
-        # Data feed is handled separately in engine — broker is still paper
-        logger.info("S-Mode: Shoonya WS data feed will be used. Execution is simulated.")
-        return PaperBroker(
-            slippage_pct=cfg.broker.slippage_pct,
-            partial_fill_prob=cfg.broker.partial_fill_prob,
-        )
+        # Shoonya data feed + paper execution
+        broker = PaperBroker(slippage_pct=slippage, partial_fill_prob=partial)
+        logger.info("Factory → PaperBroker (s_mode — Shoonya data, paper exec)")
+        return broker
 
     if mode == "angel_paper":
-        from broker.angel_paper import AngelPaperBroker
-        return AngelPaperBroker(
-            api_key=cfg.angel_api_key,
-            client_id=cfg.angel_client_id,
-            password=cfg.angel_password,
-            totp_key=cfg.angel_totp_key,
-            slippage_pct=cfg.broker.slippage_pct,
-        )
+        from .angel_paper import AngelPaperBroker
+        broker = AngelPaperBroker(slippage_pct=slippage)
+        logger.info("Factory → AngelPaperBroker")
+        return broker
 
     if mode == "live":
-        from broker.shoonya_live import ShoonyaLiveBroker
-        return ShoonyaLiveBroker(
-            user=cfg.shoonya_user,
-            password=cfg.shoonya_password,
-            totp_key=cfg.shoonya_totp_key,
-        )
+        from .shoonya_live import ShoonyaLiveBroker
+        broker = ShoonyaLiveBroker(cfg=cfg)
+        logger.info("Factory → ShoonyaLiveBroker ⚠️ LIVE TRADING")
+        return broker
 
     if mode == "dual":
-        from broker.dual_broker import DualBroker
-        return DualBroker(
-            angel_api_key=cfg.angel_api_key,
-            angel_client_id=cfg.angel_client_id,
-            angel_password=cfg.angel_password,
-            angel_totp_key=cfg.angel_totp_key,
-            shoonya_user=cfg.shoonya_user,
-            shoonya_password=cfg.shoonya_password,
-            shoonya_totp_key=cfg.shoonya_totp_key,
-        )
+        from .dual_broker import DualBroker
+        broker = DualBroker(cfg=cfg)
+        logger.info("Factory → DualBroker (Angel data + Shoonya exec)")
+        return broker
 
     if mode == "hybrid":
-        from broker.hybrid_broker import HybridBroker
-        return HybridBroker(
-            api_key=cfg.angel_api_key,
-            client_id=cfg.angel_client_id,
-            password=cfg.angel_password,
-            totp_key=cfg.angel_totp_key,
-        )
+        from .hybrid_broker import HybridBroker
+        broker = HybridBroker(cfg=cfg)
+        logger.info("Factory → HybridBroker (Angel all)")
+        return broker
 
     raise ValueError(
         f"Unknown broker mode: '{mode}'. "
-        f"Valid modes: {list(BROKER_MODES.keys())}"
+        f"Valid: paper, s_mode, angel_paper, live, dual, hybrid"
     )
+
+
+# ──────────────────────────────────────────────
+# STUB BROKERS (for future implementation)
+# ──────────────────────────────────────────────
+
+class _StubBroker(BrokerBase):
+    """Placeholder for live brokers not yet implemented."""
+
+    def __init__(self, name: str = "stub", cfg=None) -> None:
+        self._name = name
+        self._cfg = cfg
+        self._connected = False
+
+    def connect(self) -> bool:
+        logger.warning(f"{self._name} broker — STUB, not yet implemented")
+        self._connected = True
+        return True
+
+    def disconnect(self) -> None:
+        self._connected = False
+
+    def place_order(self, trade) -> Optional[Position]:
+        logger.warning(f"{self._name}.place_order — STUB")
+        return None
+
+    def close_position(self, position: Position, exit_price: float) -> float:
+        logger.warning(f"{self._name}.close_position — STUB")
+        return exit_price
+
+    def get_ltp(self, symbol: str) -> float:
+        return 0.0
+
+    def is_connected(self) -> bool:
+        return self._connected
+
+    @property
+    def mode(self) -> str:
+        return self._name
+
+
+# These will be replaced with real implementations later
+try:
+    from .shoonya_live import ShoonyaLiveBroker
+except ImportError:
+    ShoonyaLiveBroker = _StubBroker  # type: ignore
+
+try:
+    from .dual_broker import DualBroker
+except ImportError:
+    DualBroker = _StubBroker  # type: ignore
+
+try:
+    from .hybrid_broker import HybridBroker
+except ImportError:
+    HybridBroker = _StubBroker  # type: ignore
+
+
+# ──────────────────────────────────────────────
+# SELF-TEST
+# ──────────────────────────────────────────────
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
+
+    # Paper mode
+    b = create_broker("paper")
+    assert isinstance(b, PaperBroker)
+    b.connect()
+    print(f"✅ paper mode → {b.__class__.__name__} connected={b.is_connected()}")
+
+    # s_mode
+    b2 = create_broker("s_mode")
+    assert isinstance(b2, PaperBroker)
+    print(f"✅ s_mode → {b2.__class__.__name__}")
+
+    # Invalid mode
+    try:
+        create_broker("invalid")
+        print("❌ Should have raised ValueError")
+    except ValueError:
+        print("✅ Invalid mode raises ValueError")
+
+    print("\nbroker/factory.py — PASS ✅")

@@ -1,0 +1,267 @@
+cat > /home/claude/ultrabot/README.md << 'PYEOF'
+# UltraBot — AI-Driven Algorithmic Trading System for NSE India
+
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)]()
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)]()
+[![Status: Active Development](https://img.shields.io/badge/Status-Foundation%20Phase-orange)]()
+[![NSE India](https://img.shields.io/badge/Market-NSE%20India-blue)]()
+[![Model: Kronos](https://img.shields.io/badge/Brain-Kronos%20AAAI2026-purple)]()
+
+---
+
+## What Is UltraBot?
+
+UltraBot is a production-grade AI-driven algorithmic trading engine for NSE India.
+
+It is built by combining two systems:
+- **ZeroBot** — a battle-tested NSE execution engine with 13-gate risk management, 9 strategies, Shoonya and Angel One broker support, and Groq LLM integration
+- **Kronos** — a foundation model for financial time series (AAAI 2026, 27k GitHub stars) that reads candlestick patterns like language and predicts price paths
+
+**ZeroBot = the body. Kronos = the brain.**
+
+Kronos reads the chart and decides what to trade. ZeroBot executes it safely.
+
+---
+
+## The Mission
+
+Build a fully autonomous NSE trading system that:
+1. Reads live market data (Angel One WebSocket primary, Shoonya fallback, Yahoo paper)
+2. Uses Kronos foundation model to identify high-probability setups
+3. Selects the right strategy for the pattern
+4. Validates every trade through 13 risk gates before execution
+5. Executes via Shoonya or Angel One broker (paper or live)
+6. Monitors positions, applies stop-loss and targets
+7. Sends Telegram alerts and generates EOD reports
+8. Learns from session feedback to improve over time
+
+---
+
+## Development Status
+
+| Phase | Status | What Was Built |
+|-------|--------|----------------|
+| Foundation | ✅ IN PROGRESS | Core files, risk engine, paper broker, data feeds |
+| Kronos Brain | 🔲 NEXT | KronosScanner, KronosBridge, signal translation |
+| Paper Validation | 🔲 PENDING | 2-week live paper trading run |
+| Live Trading | 🔲 PENDING | After paper validation passes |
+| Advanced | 🔲 PENDING | Options, finetune, Streamlit dashboard |
+
+### Session Progress
+
+| Session | Files Built | Test Result |
+|---------|-------------|-------------|
+| Session 1 | models/signals.py, core/config.py, core/state.py | ✅ PASS |
+| Session 2 | risk/risk_engine.py, risk/kelly_sizer.py | ✅ PASS — 7/7 gates |
+| Session 3 | broker/base.py, broker/paper.py, broker/factory.py | ✅ PASS — PnL Rs+229 |
+| Session 4 | data/feeds/base_feed.py, data/feeds/yahoo_feed.py, data/feeds/angel_feed.py, data/feeds/shoonya_feed.py | ✅ IN PROGRESS |
+| Session 5 | core/engine.py | 🔲 NEXT |
+
+---
+
+## Hardware & Runtime
+
+| Component | Spec |
+|-----------|------|
+| CPU | Intel i7-1165G7 @ 2.80GHz |
+| RAM | 16 GB |
+| GPU | None (Iris Xe — no CUDA) |
+| OS | Windows 11 64-bit |
+| Python | 3.12 |
+| Kronos model | kronos-mini (4.1M params, CPU-feasible, 2-4s inference) |
+
+---
+
+## Quick Start
+
+```bash
+# 1. Clone repo
+git clone https://github.com/YOUR_USERNAME/ultrabot.git
+cd ultrabot
+
+# 2. Virtual environment
+python -m venv venv
+venv\Scripts\activate  # Windows
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Configure
+cp .env.example .env
+# Edit .env with your API keys
+
+# 5. Run paper trading
+set ZEROBOT_FORCE_MARKET_OPEN=1   # for testing outside market hours
+python main.py --mode paper
+
+# 6. Run during market hours (09:15-15:30 IST)
+python main.py --mode angel_paper   # Angel One data + paper execution
+python main.py --mode s_mode        # Shoonya WS data + paper execution
+```
+
+---
+
+## Broker Modes
+
+| Mode | Data Source | Execution | Use Case |
+|------|-------------|-----------|----------|
+| paper | Yahoo Finance | Simulated | Safe testing, weekends |
+| s_mode | Shoonya WebSocket | Simulated | Low-latency paper |
+| angel_paper | Angel One WebSocket | Simulated | Primary paper mode |
+| live | Shoonya WS | Shoonya Live | Real trading |
+| dual | Angel One WS | Shoonya Live | Real trading (Angel data) |
+| hybrid | Angel One WS | Angel One Live | Real trading (Angel all) |
+
+---
+
+## Risk Management — 13 Gates
+
+Every trade must pass ALL 13 gates. Any failure = trade blocked.
+
+| Gate | Code | Check | Threshold |
+|------|------|-------|-----------|
+| 1 | G1_HALTED | Bot not manually halted | Manual flag |
+| 2 | G2_MARKET_HOURS | Within trading hours | 09:15–15:30 IST |
+| 3 | G3_WARMUP | After warmup period | 09:30 IST |
+| 4 | G4_DAILY_LOSS | Session loss limit | > -3% capital |
+| 5 | G5_POS_COUNT | Max open positions | ≤ 8 |
+| 6 | G6_DUPLICATE | No duplicate symbol | One position per symbol |
+| 7 | G7_LOSS_STREAK | Consecutive losses | < 3 |
+| 8 | G8_CONFIDENCE | Kronos confidence score | ≥ 62% |
+| 9 | G9_VIX | India VIX gate | ≤ 25 (reduce at 20-25) |
+| 10 | G10_MARGIN | Available capital | ≥ entry × 1.20 |
+| 11 | G11_SECTOR | Max sector exposure | ≤ 50% capital |
+| 12 | G12_CORRELATION | Same-sector concentration | ≤ 40% portfolio |
+| 13 | G13_VAR | Portfolio VaR | ≤ 5% capital |
+
+---
+
+## Project Structure
+
+```
+ultrabot/
+├── main.py                      # entry point
+├── healthcheck.py               # system health diagnostics
+├── requirements.txt
+├── .env.example                 # API key template
+├── .gitignore
+│
+├── config/
+│   └── settings.yaml            # all trading config
+│
+├── core/
+│   ├── engine.py                # thin orchestrator loop (Session 5)
+│   ├── config.py                # loads settings.yaml + .env ✅
+│   └── state.py                 # thread-safe BotState manager ✅
+│
+├── risk/
+│   ├── risk_engine.py           # 13-gate pure validator ✅
+│   └── kelly_sizer.py           # Kelly criterion position sizing ✅
+│
+├── strategies/
+│   ├── base.py                  # BaseStrategy abstract
+│   ├── momentum.py
+│   ├── mean_reversion.py
+│   ├── supertrend.py
+│   ├── vwap_strategy.py
+│   ├── opening_range_breakout.py
+│   ├── breakout.py
+│   ├── rsi_divergence.py
+│   ├── stat_arb.py
+│   └── market_making.py
+│
+├── data/
+│   └── feeds/
+│       ├── base_feed.py         # BaseFeed abstract + Bar + Tick ✅
+│       ├── yahoo_feed.py        # Yahoo Finance fallback ✅
+│       ├── angel_feed.py        # Angel One WS (primary) ✅
+│       └── shoonya_feed.py      # Shoonya WS (backup) ✅
+│
+├── kronos/
+│   ├── scanner.py               # pre-market stock scanner
+│   └── bridge.py                # Kronos forecast -> KronosSignal
+│
+├── broker/
+│   ├── base.py                  # BrokerBase abstract ✅
+│   ├── paper.py                 # simulated execution ✅
+│   ├── factory.py               # broker selector ✅
+│   ├── angel_one.py             # Angel One live
+│   ├── angel_paper.py           # Angel One data + paper exec
+│   ├── shoonya_live.py          # Shoonya live
+│   ├── dual_broker.py           # Angel data + Shoonya exec
+│   └── hybrid_broker.py         # Angel data + Angel exec
+│
+├── models/
+│   └── signals.py               # all dataclasses ✅
+│
+├── alerts/
+│   └── telegram.py              # Telegram notifications
+│
+├── tests/
+│   ├── test_risk_engine.py
+│   ├── test_strategies.py
+│   └── test_broker.py
+│
+├── logs/
+│   ├── trades/
+│   ├── signals/
+│   └── errors/
+│
+└── .github/
+    ├── copilot-instructions.md  # Copilot always-on context ✅
+    └── prompts/                 # task-specific prompt files ✅
+        ├── build.prompt.md
+        ├── fix.prompt.md
+        ├── test.prompt.md
+        ├── review.prompt.md
+        ├── session-start.prompt.md
+        ├── add-strategy.prompt.md
+        └── ask-claude.prompt.md
+```
+
+---
+
+## AI Development Team
+
+| Tool | Role | When To Use |
+|------|------|-------------|
+| Claude (claude.ai) | Architect. Writes all complex files. Debugs logic. | Every session — write full files here |
+| GitHub Copilot | Autocomplete. Boilerplate. Inline fixes. | In VS Code — small edits only |
+| Gemini 2.5 Pro | Long-context. Reads full codebase. Cross-file bugs. | When error spans multiple files |
+
+### Token-Saving Rules
+- Claude writes all full files — Copilot autocompletes only
+- Close all VS Code tabs except the file being worked on
+- New Copilot Chat window for every new task
+- Copilot disabled for yaml, json, markdown files (saves silent tokens)
+
+---
+
+## How To Continue Development In A New Chat
+
+If this conversation is lost, start a new Claude chat and say:
+
+> "I am building UltraBot — an NSE India algorithmic trading system.
+> Here is my README.md and docs/ARCHITECTURE.md from GitHub.
+> We are on [CURRENT SESSION]. Last completed: [LAST FILE].
+> Continue from where we left off."
+
+Then paste or link this README and ARCHITECTURE.md.
+
+Claude will reconstruct full context and continue building.
+
+---
+
+## Disclaimer
+
+Trading involves substantial risk of loss.
+UltraBot is provided for educational and research purposes.
+Always validate in paper mode before live trading.
+The maintainers assume no responsibility for trading losses.
+
+---
+
+**Version**: Foundation Phase | **Last Updated**: 2026-06-05 | **Market**: NSE India
+PYEOF
+echo "README.md done"
+Output

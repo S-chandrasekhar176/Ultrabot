@@ -1,63 +1,57 @@
 """
 data/feeds/base_feed.py
 -----------------------
-BaseFeed abstract class.
-All feeds must extend this. Engine only talks to BaseFeed.
+Abstract base class for all market data feeds.
+Engine subscribes to BaseFeed — never to concrete feeds.
 """
 from __future__ import annotations
+
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from datetime import datetime
-from typing import List, Optional
+from typing import Callable, List, Optional
 
+from models.signals import Bar, Tick
 
-@dataclass
-class Bar:
-    """One OHLCV bar. Universal format for all feeds."""
-    symbol:    str
-    timestamp: datetime
-    open:      float
-    high:      float
-    low:       float
-    close:     float
-    volume:    float
-    interval:  str = "5m"   # "1m" | "5m" | "15m" | "1d"
-
-    def is_valid(self) -> bool:
-        """Basic sanity check."""
-        return (
-            self.close > 0
-            and self.high >= self.low
-            and self.high >= self.close
-            and self.low  <= self.close
-            and self.volume >= 0
-        )
-
-
-@dataclass
-class Tick:
-    """Live price tick. Used by WebSocket feeds."""
-    symbol:    str
-    price:     float
-    volume:    float
-    timestamp: datetime
+# Type alias for callbacks
+BarCallback = Callable[[Bar], None]
+TickCallback = Callable[[Tick], None]
 
 
 class BaseFeed(ABC):
-    """Abstract market data feed."""
+    """
+    Abstract market data feed.
+    Provides real-time bars and ticks to the engine.
+    """
+
+    def __init__(self, symbols: List[str], timeframe: str = "5min") -> None:
+        self._symbols = symbols
+        self._timeframe = timeframe
+        self._connected: bool = False
+        self._bar_callbacks: List[BarCallback] = []
+        self._tick_callbacks: List[TickCallback] = []
+        self._bar_history: dict[str, List[Bar]] = {s: [] for s in symbols}
+
+    # ──────────────────────────────────────────
+    # Connection
+    # ──────────────────────────────────────────
 
     @abstractmethod
-    def get_bars(
-        self,
-        symbol: str,
-        interval: str = "5m",
-        limit: int = 400,
-    ) -> List[Bar]:
-        """
-        Fetch historical OHLCV bars.
-        Returns list of Bar, newest last. Empty list on failure.
-        """
+    def connect(self) -> bool:
+        """Connect to data source. Returns True if successful."""
         ...
+
+    @abstractmethod
+    def disconnect(self) -> None:
+        """Disconnect cleanly."""
+        ...
+
+    @abstractmethod
+    def is_connected(self) -> bool:
+        """True if data feed is live."""
+        ...
+
+    # ──────────────────────────────────────────
+    # Data
+    # ──────────────────────────────────────────
 
     @abstractmethod
     def get_ltp(self, symbol: str) -> float:
@@ -65,12 +59,62 @@ class BaseFeed(ABC):
         ...
 
     @abstractmethod
-    def is_live(self) -> bool:
-        """True if feed is connected and streaming live data."""
+    def get_history(self, symbol: str, bars: int = 100) -> List[Bar]:
+        """Get historical bars for symbol. Returns empty list on failure."""
         ...
 
+    # ──────────────────────────────────────────
+    # Callbacks
+    # ──────────────────────────────────────────
+
+    def on_bar(self, callback: BarCallback) -> None:
+        """Register callback for new bar events."""
+        self._bar_callbacks.append(callback)
+
+    def on_tick(self, callback: TickCallback) -> None:
+        """Register callback for new tick events."""
+        self._tick_callbacks.append(callback)
+
+    def _emit_bar(self, bar: Bar) -> None:
+        """Fire all registered bar callbacks."""
+        # Store in history
+        if bar.symbol in self._bar_history:
+            self._bar_history[bar.symbol].append(bar)
+            # Keep last 500 bars per symbol
+            if len(self._bar_history[bar.symbol]) > 500:
+                self._bar_history[bar.symbol] = self._bar_history[bar.symbol][-500:]
+
+        for cb in self._bar_callbacks:
+            try:
+                cb(bar)
+            except Exception as e:
+                print(f"Bar callback error for {bar.symbol}: {e}")
+
+    def _emit_tick(self, tick: Tick) -> None:
+        """Fire all registered tick callbacks."""
+        for cb in self._tick_callbacks:
+            try:
+                cb(tick)
+            except Exception as e:
+                print(f"Tick callback error for {tick.symbol}: {e}")
+
+    # ──────────────────────────────────────────
+    # Properties
+    # ──────────────────────────────────────────
+
     @property
-    @abstractmethod
-    def name(self) -> str:
-        """Feed name string e.g. 'yahoo' | 'shoonya'."""
-        ...
+    def symbols(self) -> List[str]:
+        return self._symbols
+
+    @property
+    def timeframe(self) -> str:
+        return self._timeframe
+
+    @property
+    def bar_history(self) -> dict:
+        return self._bar_history
+
+    def latest_bar(self, symbol: str) -> Optional[Bar]:
+        """Return most recent bar for symbol."""
+        hist = self._bar_history.get(symbol, [])
+        return hist[-1] if hist else None
